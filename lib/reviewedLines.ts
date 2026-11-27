@@ -2,14 +2,30 @@
 // every draft so Timeline Editor "Next" never moves them again — on any device.
 // Stored as "<line count>:<line ranges>", e.g. "528:1-176,180" (1-based). The count lets the
 // editor ignore marks that no longer fit the draft (e.g. lines added or removed by an older app).
+// The numbers are for the lines as they come back when the draft is reopened: a line whose text
+// was emptied is saved but skipped when the draft is read again (parseSrt), so it is left out
+// here too. Otherwise the count would not match after reopening and every mark would be thrown
+// away (this happened to a proofreader who emptied 11 lines in Timeline Editor Mode).
 // No imports, so it is tested with `node --test` (tests/reviewedLines.test.mjs).
 
 export interface ReviewedFlag {
   reviewed?: boolean;
+  text?: string;
+}
+
+/**
+ * Whether a line is still there after saving and reopening. parseSrt reads a line's text up to the
+ * first blank line, and skips lines with no text — so a line is dropped if the first line of its
+ * text is blank (empty text, only spaces, or text that starts with a line break).
+ */
+export function comesBackAfterReopening(cue: ReviewedFlag): boolean {
+  if (typeof cue.text !== "string") return true;
+  return cue.text.replace(/\r\n?/g, "\n").split("\n")[0].trim() !== "";
 }
 
 /** "<count>:<ranges>" for the reviewed lines (just "<count>:" when none are reviewed). */
-export function formatReviewedLines(cues: ReviewedFlag[]): string {
+export function formatReviewedLines(allCues: ReviewedFlag[]): string {
+  const cues = allCues.filter(comesBackAfterReopening);
   const ranges: string[] = [];
   let start = -1;
   for (let i = 0; i <= cues.length; i++) {
