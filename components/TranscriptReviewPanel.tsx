@@ -55,6 +55,51 @@ const PILL_STYLE: Record<PillStatus, string> = {
   neutral:     "border-gray-700 bg-gray-800/80 text-gray-500",
 };
 
+// ── Timeline Editor progress ("✓ reviewed / total") ───────────────────────────
+
+type ReviewProgress = { level: 1 | 2; name: string | null; reviewed: number; total: number };
+
+/** How many lines ("timestamps") a level's proofreader has reviewed in Timeline Editor Mode. */
+function levelProgress(item: TranscriptReviewItem, level: 1 | 2): ReviewProgress | null {
+  const total = level === 1 ? item.l1LineCount : item.l2LineCount;
+  if (total == null) return null;
+  return {
+    level,
+    name: level === 1 ? item.level1ProofreaderName : item.level2ProofreaderName,
+    reviewed: (level === 1 ? item.l1ReviewedCount : item.l2ReviewedCount) ?? 0,
+    total,
+  };
+}
+
+/** Progress of whoever is proofreading this language now; null when nobody is (or it's done). */
+function activeProgress(item: TranscriptReviewItem): ReviewProgress | null {
+  // Uses the approval stage, not `deployed`: a deployed lecture can be in a new review cycle
+  if (item.approvalStatus === "LEVEL1_APPROVED" && item.level2ProofreaderId != null) return levelProgress(item, 2);
+  if (item.approvalStatus === "DRAFT" && item.level1ProofreaderId != null) return levelProgress(item, 1);
+  return null;
+}
+
+function progressTitle(p: ReviewProgress): string {
+  return `${p.name ?? "The proofreader"} (L${p.level}) has reviewed ${p.reviewed} of ${p.total} timestamps in Timeline Editor Mode`;
+}
+
+function ReviewProgressBadge({ progress, prefix }: { progress: ReviewProgress; prefix?: string }) {
+  const done = progress.reviewed >= progress.total;
+  return (
+    <span
+      title={progressTitle(progress)}
+      className={`text-[10px] px-1.5 py-0.5 rounded border font-medium tabular-nums whitespace-nowrap ${
+        done
+          ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300"
+          : "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+      }`}
+    >
+      {prefix && <span className="opacity-70 mr-1">{prefix}</span>}
+      ✓ {progress.reviewed}/{progress.total}
+    </span>
+  );
+}
+
 // ── L1/L2 button status helpers ──────────────────────────────────────────────
 
 type LevelStatus = "approved" | "submitted" | "assigned" | "neutral";
@@ -384,12 +429,14 @@ export default function TranscriptReviewPanel() {
 // ── Level button ──────────────────────────────────────────────────────────────
 
 function LevelButton({
-  label, status, proofreaderName, approvedByName, onClick,
+  label, status, proofreaderName, approvedByName, progress, onClick,
 }: {
   label: string;
   status: LevelStatus;
   proofreaderName: string | null;
   approvedByName: string | null;
+  /** Timeline Editor progress, shown while this level is being proofread or awaits approval */
+  progress?: ReviewProgress | null;
   onClick: () => void;
 }) {
   const firstName = (name: string | null) => name?.split(" ")[0] ?? null;
@@ -401,6 +448,7 @@ function LevelButton({
     : status === "submitted" ? `${label} submitted by ${proofreaderName ?? "—"} — awaiting admin approval`
     : status === "assigned"  ? `${label} assigned to ${proofreaderName ?? "—"}`
     : `Assign ${label} proofreader`;
+  const showProgress = progress && (status === "assigned" || status === "submitted");
 
   return (
     <button
@@ -427,6 +475,11 @@ function LevelButton({
       {displayName && (
         <span className="text-[9px] truncate max-w-[52px] font-normal leading-tight mt-0.5 opacity-80">
           {displayName}
+        </span>
+      )}
+      {showProgress && (
+        <span title={progressTitle(progress)} className="text-[9px] font-normal leading-tight mt-0.5 text-emerald-400 tabular-nums">
+          ✓ {progress.reviewed}/{progress.total}
         </span>
       )}
     </button>
@@ -494,7 +547,7 @@ function VideoGroup({ items, isParentAdmin, isAdmin, isTranscriptAdmin, acting, 
         {/* Title + summary */}
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-gray-100 truncate leading-tight">{first.videoTitle}</p>
-          <div className="flex items-center gap-2 mt-0.5">
+          <div className="flex items-center gap-x-2 gap-y-1 mt-0.5 flex-wrap">
             <span className="text-[10px] text-gray-600 font-mono">ID: {first.videoId}</span>
             <span className="text-[11px] text-gray-500">
               {items.length} language{items.length !== 1 ? "s" : ""}
@@ -509,6 +562,18 @@ function VideoGroup({ items, isParentAdmin, isAdmin, isTranscriptAdmin, acting, 
                 {approvedCount} approved
               </span>
             )}
+            {/* Timestamps reviewed so far by the proofreader working on each language */}
+            {items.map((i) => {
+              const progress = activeProgress(i);
+              if (!progress) return null;
+              return (
+                <ReviewProgressBadge
+                  key={i.id}
+                  progress={progress}
+                  prefix={items.length > 1 ? `${i.localeCode.toUpperCase()} L${progress.level}` : `L${progress.level}`}
+                />
+              );
+            })}
           </div>
         </div>
 
@@ -676,6 +741,7 @@ function TranscriptRow({ item, isParentAdmin, isTranscriptAdmin, acting, onOpenM
           status={l1Status}
           proofreaderName={item.level1ProofreaderName}
           approvedByName={item.level1ApprovedByName}
+          progress={levelProgress(item, 1)}
           onClick={() => onOpenModal(1)}
         />
 
@@ -685,6 +751,7 @@ function TranscriptRow({ item, isParentAdmin, isTranscriptAdmin, acting, onOpenM
           status={l2Status}
           proofreaderName={item.level2ProofreaderName}
           approvedByName={item.finalApprovedByName}
+          progress={levelProgress(item, 2)}
           onClick={() => onOpenModal(2)}
         />
 

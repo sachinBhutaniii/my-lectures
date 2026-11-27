@@ -106,6 +106,12 @@ export interface TranscriptReviewItem {
   l1ApprovedAt: string | null;
   l2ApprovedAt: string | null;
   deployedAt: string | null;
+  // Timeline Editor Mode progress per level: lines marked reviewed / lines in that level's draft
+  // (or in what its editor starts from before the first save). Null when unknown.
+  l1ReviewedCount?: number | null;
+  l1LineCount?: number | null;
+  l2ReviewedCount?: number | null;
+  l2LineCount?: number | null;
 }
 
 export const addLocaleToVideo = async (videoId: number, localeId: number): Promise<TranscriptReviewItem> => {
