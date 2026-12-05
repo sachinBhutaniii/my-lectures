@@ -57,7 +57,8 @@ const PILL_STYLE: Record<PillStatus, string> = {
 
 // ── Timeline Editor progress ("✓ reviewed / total") ───────────────────────────
 
-type ReviewProgress = { level: 1 | 2; name: string | null; reviewed: number; total: number };
+/** reviewed is null when the draft was saved without marks (before 18 Nov 2026, or restored by an admin): not known */
+type ReviewProgress = { level: 1 | 2; name: string | null; reviewed: number | null; total: number };
 
 /** How many lines ("timestamps") a level's proofreader has reviewed in Timeline Editor Mode. */
 function levelProgress(item: TranscriptReviewItem, level: 1 | 2): ReviewProgress | null {
@@ -66,9 +67,13 @@ function levelProgress(item: TranscriptReviewItem, level: 1 | 2): ReviewProgress
   return {
     level,
     name: level === 1 ? item.level1ProofreaderName : item.level2ProofreaderName,
-    reviewed: (level === 1 ? item.l1ReviewedCount : item.l2ReviewedCount) ?? 0,
+    reviewed: (level === 1 ? item.l1ReviewedCount : item.l2ReviewedCount) ?? null,
     total,
   };
+}
+
+function progressText(p: ReviewProgress): string {
+  return p.reviewed == null ? "✓ not recorded" : `✓ ${p.reviewed}/${p.total}`;
 }
 
 /** Progress of whoever is proofreading this language now; null when nobody is (or it's done). */
@@ -80,22 +85,29 @@ function activeProgress(item: TranscriptReviewItem): ReviewProgress | null {
 }
 
 function progressTitle(p: ReviewProgress): string {
-  return `${p.name ?? "The proofreader"} (L${p.level}) has reviewed ${p.reviewed} of ${p.total} timestamps in Timeline Editor Mode`;
+  const who = `${p.name ?? "The proofreader"} (L${p.level})`;
+  if (p.reviewed == null) {
+    return `${who}: no ✓ marks are stored with this draft (${p.total} timestamps). It was saved before the website kept the marks (18 Nov 2026), or restored by an admin. The text changes are saved; only the count of reviewed timestamps is not known.`;
+  }
+  return `${who} has reviewed ${p.reviewed} of ${p.total} timestamps in Timeline Editor Mode`;
 }
 
 function ReviewProgressBadge({ progress, prefix }: { progress: ReviewProgress; prefix?: string }) {
-  const done = progress.reviewed >= progress.total;
+  const known = progress.reviewed != null;
+  const done = known && progress.reviewed! >= progress.total;
   return (
     <span
       title={progressTitle(progress)}
       className={`text-[10px] px-1.5 py-0.5 rounded border font-medium tabular-nums whitespace-nowrap ${
-        done
+        !known
+          ? "bg-white/5 border-white/15 text-gray-400"
+          : done
           ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300"
           : "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
       }`}
     >
       {prefix && <span className="opacity-70 mr-1">{prefix}</span>}
-      ✓ {progress.reviewed}/{progress.total}
+      {progressText(progress)}
     </span>
   );
 }
@@ -478,8 +490,8 @@ function LevelButton({
         </span>
       )}
       {showProgress && (
-        <span title={progressTitle(progress)} className="text-[9px] font-normal leading-tight mt-0.5 text-emerald-400 tabular-nums">
-          ✓ {progress.reviewed}/{progress.total}
+        <span title={progressTitle(progress)} className={`text-[9px] font-normal leading-tight mt-0.5 tabular-nums ${progress.reviewed == null ? "text-gray-400" : "text-emerald-400"}`}>
+          {progressText(progress)}
         </span>
       )}
     </button>
